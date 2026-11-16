@@ -102,7 +102,7 @@
     <child link="link2"/>
     <origin rpy="-1.5708 0 0" xyz="0 0 0"/>
     <axis xyz="0 0 1"/>
-    <limit effort="50.0" lower="-2.059" upper="2.0944" velocity="3.14"/>
+    <limit effort="50.0" lower="-2.042035" upper="2.024581" velocity="3.14"/>
     <dynamics damping="1.0" friction="1.0"/>
   </joint>
   <link name="link3">
@@ -130,7 +130,7 @@
     <child link="link3"/>
     <origin rpy="0 0 0" xyz="0.0535 -0.2845 0"/>
     <axis xyz="0 0 1"/>
-    <limit effort="32.0" lower="-3.927" upper="0.19198" velocity="3.14"/>
+    <limit effort="32.0" lower="-3.822271" upper="0.174532" velocity="3.14"/>
     <dynamics damping="1.0" friction="1.0"/>
   </joint>
   <link name="link4">
