@@ -46,10 +46,14 @@ CONFIG = {
     "vcxsrv": r"C:\Program Files\VcXsrv\vcxsrv.exe",
     "docker_desktop": r"C:\Program Files\Docker\Docker\Docker Desktop.exe",
     "rokoko_studio": r"C:\Program Files (x86)\Rokoko Electronics ApS\Rokoko Studio\Rokoko Studio.exe",
-    # adb that comes with Meta Quest Developer Hub; used to keep the headset awake during a session
-    "adb": r"C:\Program Files\Meta Quest Developer Hub\resources\bin\adb.exe",
-    # Mirrors the headset view in a window (https://github.com/Genymobile/scrcpy), over the same adb
-    "scrcpy": r"C:\Users\droid\tools\scrcpy-win64-v5.0.1\scrcpy.exe",
+    # adb that comes with Meta Quest Developer Hub, or else the one in the scrcpy folder; used to keep the
+    # headset awake during a session
+    "adb": next((str(p) for p in (Path(r"C:\Program Files\Meta Quest Developer Hub\resources\bin\adb.exe"),
+                                  Path.home() / "tools" / "scrcpy-win64-v5.0.1" / "adb.exe") if p.exists()),
+                r"C:\Program Files\Meta Quest Developer Hub\resources\bin\adb.exe"),
+    # Mirrors the headset view in a window (https://github.com/Genymobile/scrcpy), over the same adb;
+    # unzipped into the tools folder of whoever runs the launcher
+    "scrcpy": str(Path.home() / "tools" / "scrcpy-win64-v5.0.1" / "scrcpy.exe"),
     # Studio settings > Command API; the livestream targets (custom JSONv3 to this laptop) are set up in Studio
     "rokoko_api": "http://127.0.0.1:14053/v1/1234",
     "xarm_compose": str(SRC_DIR / "deoxys_control" / "compose.yaml"),
