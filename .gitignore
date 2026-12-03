@@ -2,3 +2,15 @@
 **/trained_models
 *.egg-info
 *.idea
+*.hdf5
+**/trajs
+**/ckpt
+data/
+**/external_models
+build/
+dist/
+logs/
+launcher/launcher_settings.json
+launcher/launcher_config.json
+launcher/hand_tuning.json
+launcher/hand_tuning.tmp
