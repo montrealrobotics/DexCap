@@ -2,329 +2,216 @@
 
 -------
 ## Table of Contents
+- [Overview](#overview)
 - [Installation](#installation)
-- [Teleop](#teleop)
+- [Collecting data with the launcher](#collecting-data-with-the-launcher)
+- [Running by hand](#running-by-hand)
+- [Troubleshooting](#troubleshooting)
 - [Acknowledgements](#acknowledgements)
 - [BibTeX](#bibtex)
 - [License](#license)
 
 -------
+## Overview
 
+A person wearing a Quest 3 headset and a Rokoko glove drives a robot arm (xArm6 or Franka) and robot hand (LEAP hand or xArm gripper), and every demonstration is recorded. Everything is started and monitored from one page in a browser, the **teleop launcher** (`launcher/launcher.py`, http://localhost:8090).
+
+| Machine                                   | What runs there                                                                                                                                                                                                                                                                                  |
+| :---------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Windows laptop**                        | The launcher, Rokoko Studio, VcXsrv (window for the pybullet view), and two Docker containers: `dexcap` (this repo: reads the glove and headset, solves IK, records data) and `deoxys_xarm_cont` (the xArm controller from [deoxys_control](https://github.com/montrealrobotics/deoxys_control)) |
+| **Control computer** (Jetson Orin or NUC) | Only needed for a LEAP hand, the Franka, or if you choose to run the xArm controller here. If using a LEAP hand: its driver, in the `leap-hand-ros2` container from [LEAP_Hand_API](https://github.com/montrealrobotics/LEAP_Hand_API). If using the Franka: its controller                      |
+| **Quest 3 headset**                       | The ARCap app ([ARCap](https://github.com/montrealrobotics/ARCap), branch `add_more_grippers`): streams head and wrist poses to the laptop and shows the virtual robot                                                                                                                           |
+| **Rokoko glove**                          | Stream finger motion to Rokoko Studio on the laptop over WiFi                                                                                                                                                                                                                                    |
+
+The xArm gripper needs no extra software: it is driven by the xArm controller. The laptop, headset and glove must be on the same WiFi network. The laptop, control computer and arm control box share a wired network (e.g. 192.168.42.x). Older (first-generation) Rokoko gloves can't see WPA3 networks: give them a WPA2-Personal network on the same subnet.
+
+-------
 ## Installation
 
-The installation is split in two parts, an installation on a Windows laptop and one on a control machine, the NUC.
+### Windows laptop
 
-### **On the Linux machine (Jetson Orin or NUC)**
+**Prerequisites**
 
-#### Xarm
-If using an xarm, run the following:
+1. Git for Windows.
+2. Python 3.11 or newer from [python.org](https://www.python.org/downloads/windows/), with **Add python.exe to PATH** ticked. The launcher only uses the standard library. If `python` opens the Microsoft Store, turn off the python entries in **Settings → Apps → Advanced app settings → App execution aliases**.
+3. NVIDIA driver and Docker Desktop (WSL 2 backend).
+4. [VcXsrv](https://vcxsrv.com/), in its default folder. The launcher starts it with the right options.
+5. [Rokoko Studio](https://www.rokoko.com/products/studio/download).
+6. [scrcpy v5.0.1](https://github.com/Genymobile/scrcpy/releases/tag/v5.0.1), unzipped so that `%USERPROFILE%\tools\scrcpy-win64-v5.0.1\scrcpy.exe` exists. It gives the launcher's **Show headset view** button, and its `adb` keeps the headset awake. If [Meta Quest Developer Hub](https://developer.oculus.com/meta-quest-developer-hub/) is installed, its `adb` is used instead.
+7. Only for cameras and tactile sensors: [usbipd-win](https://github.com/dorssel/usbipd-win) and the Ubuntu WSL distribution (`wsl --install -d Ubuntu`).
+8. Only to build the headset app: Unity Hub with Unity 2022.3.34f1 and Android Build Support.
+
+**Clone** the repositories side by side (the `dexcap` container mounts the whole `src` folder as `/workspace`):
+
+```powershell
+mkdir -p ~/dexcap_ws/src
+cd ~/dexcap_ws/src
+git clone https://github.com/montrealrobotics/DexCap -b main
+git clone https://github.com/montrealrobotics/deoxys_control -b xarm
+git clone https://github.com/montrealrobotics/ARCap -b add_more_grippers
 ```
-mkdir -p ~/hw_ctrl_ws/src
-cd ~/hw_ctrl_ws/src
-git clone <https://github.com/montrealrobotics/deoxys_control.git> -b xarm
-git clone https://github.com/montrealrobotics/LEAP_Hand_API.git
-pip3 install zmq xarm-python-sdk pyquaternion numpy pyRobotiqGripper
 
+**Reserve the headset port.** Other Windows services can grab UDP port 12346 (headset → laptop). Once, in an administrator PowerShell:
+
+```powershell
+netsh interface ipv4 add excludedportrange protocol=udp startport=12346 numberofports=1 store=persistent
 ```
 
-Build the leap hand api ROS2 docker image following the installation instructions in the [leap api](https://github.com/montrealrobotics/LEAP_Hand_API) repo.
+**Build the Docker images**:
+
+```powershell
+cd ~/dexcap_ws/src/DexCap
+docker compose build
+
+cd ~/dexcap_ws/src/deoxys_control
+docker compose build deoxys_xarm_gpu
+```
+
+The launcher creates and starts the containers when needed.
+
+**Rokoko Studio**
+
+1. Configure the right glove over USB in Studio to join the WiFi network, then power it from a power bank.
+2. Create a scene, add an actor and link the right glove to it. Leave Studio on this scene between sessions.
+3. Under **Streaming**, open the settings of the custom stream (cube icon): forward IP = the laptop's WiFi IP, port **14043**, data format **JSONv3**.
+4. In **Settings → Command API**, enable the API with port **14053** and key **1234**. The launcher uses it to turn streaming on and off.
+
+**SSH key to the control computer** (if using a LEAP hand, or running the xArm controller there). The launcher starts them over SSH without a password, update the command to use the correct username and control computer IP:
+
+```powershell
+ssh-keygen -t ed25519
+type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh <user>@<control_computer_ip> "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"
+```
+
+**Headset app.** Enable developer mode on the headset, connect it by USB and accept **Allow USB debugging** (tick **Always allow**). Open `ARCap\ARCap_Unity` in Unity 2022.3.34f1 and choose **File → Build And Run**.
+
+**Desktop icon** for the launcher:
+
+```powershell
+cd ~/dexcap_ws/src/DexCap/launcher
+$s = (New-Object -ComObject WScript.Shell).CreateShortcut("$([Environment]::GetFolderPath('Desktop'))\Teleop Launcher.lnk")
+$s.TargetPath = "$PWD\launch.bat"; $s.WorkingDirectory = "$PWD"; $s.IconLocation = "$PWD\headset.ico,0"; $s.Save()
+```
+
+**First run.** Open the launcher's **Settings** tab and set the Quest IP, the xArm controller IP (your arm's control box) and the control computer's IP and login. The laptop's own WiFi IP is detected automatically.
+
+### Control computer
+
+Skip this if you use the xArm gripper and run the xArm controller on the laptop. The launcher expects the repositories in `~/arcap_ws/src` and the user to be able to run `docker` without `sudo`.
+
+**If using a LEAP hand:**
+
+```bash
+mkdir -p ~/arcap_ws/src && cd ~/arcap_ws/src
+git clone https://github.com/montrealrobotics/LEAP_Hand_API -b main
+cd LEAP_Hand_API
+docker compose build leap-hand-ros2
+```
+
+**If running the xArm controller here** instead of on the laptop: clone `deoxys_control` (branch `xarm`) into `~/arcap_ws/src`, run `docker compose build deoxys_xarm_gpu`, and choose **xArm controller runs on → Control computer** in the launcher.
 
 <details>
-    <summary>If using the Franka arm</summary>
+    <summary>Franka arm</summary>
 
-```
-mkdir -p ~/dexcap_ws/src
-git clone git@github.com:montrealrobotics/deoxys_control.git -b xarm
-git clone git@github.com:montrealrobotics/LEAP_Hand_API.git
-```
+On the NUC, clone `deoxys_control` and build the controller in `deoxys_control/deoxys/`:
 
-Build the controller code (if using Franka arm); Run this command in directory `deoxys_control/deoxys/` on the NUC.
-
-``` shell
-cd ~/dexcap_ws/src/deoxys_control/deoxys
+```shell
 make -j build_franka=1
 ```
 
-Build the leap hand api ROS2 docker image following the installation instructions in the [leap api](https://github.com/montrealrobotics/LEAP_Hand_API) repo.
-</details>
-<br>
-
-### **Docker install On the Linux machine**
-
-Alternatively you can do a docker installation (recommended)
-
-Build the docker image:
-
-For xarm:
-
-```
-cd ~/hw_ctrl_ws/src/deoxys_control
-docker compose build deoxys_xarm
-```
-
-Bring up the container:
-
-```
-docker compose up deoxys_xarm -d
-```
-
-<details>
-  <summary>For franka:</summary>
-
-
-```
-cd ~/hw_ctrl_ws/src/deoxys_control
-docker compose build deoxys_franka
-```
-
-Bring up the container:
-
-```
-docker compose up deoxys_franka -d
-```
+or build the `deoxys_franka` Docker image with `docker compose build deoxys_franka`.
 </details>
 
-### On the Windows laptop:
+-------
+## Collecting data with the launcher
 
-Configure the ethernet interface connected to the NUC/Arm control computer to have an IP in the same subnet, if the NUC is 172.16.0.3, set the ethernet interface IP to 172.16.0.2.
+1. Power on the arm control box, the glove and the headset, and if used the control computer and the LEAP hand. Open Rokoko Studio on the glove scene.
+2. Open the launcher (desktop icon, or `python launcher\launcher.py`).
+3. On **Data collection**, choose the robot arm, where the xArm controller runs, the robot hand (LEAP hand or xArm gripper), what to run (arm + hand, arm only, hand only, or simulation only), if using a LEAP hand the hand control (fingertip targets or a GeoRT model), and the folder to save recordings in.
+4. Press **Start**. If a banner says Docker Desktop or VcXsrv isn't running, press its **Start it** button. The launcher starts in order, waiting for each: Rokoko streaming, the LEAP hand (if using one), the xArm controller and the teleop server. Each row turns green when its part is up, and the page says what to do next.
+5. In the headset, open the ARCap app:
+   - The laptop's IP is remembered; the keyboard only appears the first time (enter the IP the launcher shows). **Change IP** enters a different one.
+   - Choose the arm and hand, then **Start**.
+   - The virtual robot follows the left controller; press **X** to fix its base there.
+   - **A** starts and stops a recording; the real arm only follows you while recording. **B** deletes the last recording. **Y** (when not recording) goes back to placing the robot.
+6. Press **Stop** in the launcher when done. It stops everything and sets the hand back to neutral.
 
-Clone this repo and deoxys control:
+Recordings are saved as `<data folder>/<placement time>/<recording time>/traj.hdf5` (224x224 images for training), with a full-resolution video per camera (`wrist.mp4`, `left.mp4`, `tactile_left.mp4`, ...) and `<name>_timestamps.csv` next to it.
 
-```
-mkdir -p ~/dexcap_ws/src
-git clone git@github.com:montrealrobotics/DexCap.git -b arcap_policy
-git clone git@github.com:montrealrobotics/deoxys_control.git
-```
+While the teleop runs, the launcher shows its status page: one panel per data stream (Quest poses, IK results, Rokoko glove, xArm state, LEAP hand redis if using a LEAP hand, robot commands) with its rate and the time since its last packet, so a dropped stream shows up as a red panel.
 
-To view the GUI while running the code in the docker container, install vcxsrv following [this guide](https://vcxsrv.com/).
+**Headset view and sleep.** **Show headset view** mirrors the headset on the laptop, and while a session runs the launcher keeps the headset awake even when it is taken off. Both work over WiFi, but the headset turns wireless debugging off when it reboots: after a reboot, have the USB cable plugged in when you press **Start** or **Show headset view**, then unplug it.
 
-After installation, run Xlaunch, select 'Multiple Windows' and display number '0'.
-> Next > Start no Client > Next > Ensure that 'Disable access control' is selected > Next > Finish.
+**Cameras and tactile sensors.** On the **Cameras** tab, press **Connect devices** (Windows asks for permission the first time), click a device's picture to see it live and drag it onto its role (wrist / left / right camera, left / right tactile sensor). Roles are remembered by USB port, so keep each device in the same port. Docker Desktop only sees USB devices attached to WSL; the launcher attaches the chosen ones at Start (with the Ubuntu WSL distribution running) and passes their `/dev/video` numbers to the teleop.
 
-The Xserver should now be running.
-You will need to generate an Xauth key and copy it to the docker container.
+**Hand mapping (if using a LEAP hand; GeoRT, optional).** The **Hand mapping** tab records your hand with the glove, trains a [GeoRT](https://github.com/facebookresearch/GeoRT) model (cloned next to this repo), and tries any mapping, or plain fingertip targets, on the LEAP hand without the headset or arm. Models trained for the Allegro hand and converted to the LEAP hand follow the glove better than models trained for the LEAP hand. GeoRT needs its own GPU Python environment in the `dexcap` container, which is not yet part of the image.
 
-- Open C:\Program Files\VcXrv\x0.hosts
-- Add your IP address (172.16.0.2)
-- Navigate to C:\Program Files\VcXrv\
-- Run .\xauth.exe add [YOURIP]:0 . 00000000000000000000000000000000
-- Navigate to C:\users\<YOURUSERNAME>
-- Copy .Xauthority file to ~/dexcap_ws/src/DexCap/
+**Franka.** Choosing Franka keeps the old setup: the arm controller (`auto_arm.sh`) and its LEAP hand run on the NUC (`CTRL_HOST.IP_ETH` in `franka.yaml`) and are started there by hand. The launcher shows the commands, waits for the NUC, the Franka and the LEAP hand's redis to answer, then starts the teleop with `--robot_arm franka`. The laptop's Ethernet must be on the Franka network (172.16.0.2).
 
-In a powershell window, set the DISPLAY variable to the IP of the ethernet interface connected to the NUC:
-```
-set-variable -name DISPLAY -value 172.16.0.2:0.0
-```
+Addresses, teleop arguments and container names are in `CONFIG` at the top of `launcher/launcher.py`; the Settings tab saves the addresses in `dexcap/configs/xarm.yaml` and `franka.yaml`. The page only listens on localhost, since it can move the robot. Reopen the launcher after changing its code.
 
-**Build the docker image**
+-------
+## Running manually
 
-There can be an issue with port conflicts, we found that the POSE_CMD_PORT, 12346, can be grabbed by other services, this can be prevented by adding it to the excluded port range.
+The launcher runs these steps; they are useful for debugging.
 
-Open a powershell window with administrator privileges and run:
+**If using a LEAP hand**, start it in the `leap-hand-ros2` container on the control computer:
 
-```
-Netsh interface ipv4 add excludedportrange protocol=udp startport=12346 numberofports=1 store=persistent
-```
-
-Build the docker image:
-
-```
-cd ~/dexcap_ws/src/DexCap
-
-docker-compose build
-```
-
-Start the docker container:
-
-```
-docker-compose up -d
-```
-
-
-## Teleop
-
-<details>
-    <summary>If using the Franka arm</summary>
-
-    Start the franka arm:
-
-    1. Turn on the power
-    2. Switch the internet connection
-    3. Unlock the robot
-    4. Release the user-stop
-    5. Activate FCI
-
-
-</details>
-<br>
-
-If using the leap hand, connect the power cable to the Leap hand.
-
-If using the xarm:
-
-1. Turn on the power
-2. Connect a ethernet cable to a switch that is also connected to the NUC and windows machine.
-
-Power on the Quest 3 headset
-
-Connect the rokoko gloves to their power banks, start up rokoko studio and start data streaming.
-
-The windows laptop, rokoko gloves and Quest3 headset should all be connected to the same wifi network.
-
-### Quick start: the launcher (xArm + LEAP hand)
-
-On the Windows laptop, double-click `launcher\launch.bat` (or run `python launcher\launcher.py`). It opens
-http://localhost:8090, which:
-
-- checks Docker Desktop, VcXsrv, the control computer, the arm control box and the Quest (and can start Docker Desktop and VcXsrv);
-- with **Start all**, starts in order and waits for each to come up:
-  0. Rokoko: opens Rokoko Studio if needed, waits for the gloves and turns on the livestream through the Studio
-     Command API (Settings > Command API, default port 14053 and key 1234; a scene with the actor and the
-     custom JSONv3 stream to this laptop must already be set up in Studio),
-  1. the LEAP hand on the control computer (the Jetson; `leap-hand-ros2` container,
-     `ros2 launch leap_hand launch_leap_redis.py`),
-  2. the xArm client (`xarm_client.py`) in `deoxys_xarm_cont`, on this laptop or on the control computer
-     (choose "xArm controller runs on"; the teleop is told where with `--arm_host`),
-  3. the teleop server in the `dexcap` container (`scripts/teleop_server.py`);
-- shows each program's log, with Start / Stop / Restart buttons, and the teleop data streams.
-
-Then open the ARCap app in the headset.
-
-**Cameras and tactile sensors.** On the Cameras tab, click a device's picture to see it live and drag it onto
-its role (wrist / left / right camera, left / right tactile sensor), then Save. Roles are remembered by USB port,
-so keep each device in the same port. The laptop's built-in webcam is not offered. Docker Desktop only sees USB
-devices attached to WSL: the launcher binds each device once (Windows asks for permission) and attaches the
-chosen ones at Start (with the Ubuntu WSL distribution running, since Docker's own one can't attach), then passes
-their `/dev/video` numbers to the teleop (`--wrist_camera`, `--left_camera`, `--right_camera`, `--tactile_left`,
-`--tactile_right`). Tactile images are saved as `robot0_tactile_left` / `robot0_tactile_right`.
-
-Each recording's `traj.hdf5` holds 224x224 images for training. Like DROID, every recording folder also gets a
-full-resolution video per camera, named by role (`wrist.mp4`, `left.mp4`, `right.mp4`, `tactile_left.mp4`, ...),
-with `<name>_timestamps.csv` giving each frame's capture time. A stereo camera's video keeps the whole
-side-by-side pair; tactile sensors are saved at half resolution. The videos are written by each camera's own
-reader thread, so they don't slow the teleop loop. (ZED SVO files would need the ZED SDK in the container.)
-
-Choosing **Franka** as the robot arm keeps the old Franka setup: the arm controller (`auto_arm.sh`) and its LEAP
-hand run on the NUC (`CTRL_HOST.IP_ETH` in `franka.yaml`) and are started there by hand. The launcher shows the
-commands, waits for the NUC, the Franka and the LEAP hand's redis to answer, and then starts the teleop with
-`--robot_arm franka`. The laptop's Ethernet must be on the Franka network (172.16.0.2). Addresses, the teleop arguments and
-container names are in `CONFIG` at the top of `launcher/launcher.py`. The launcher reaches the control computer (Jetson) with
-`ssh real@192.168.42.10`, so the laptop needs an SSH key on the Jetson (`ssh-keygen`, then add the public key to
-`~/.ssh/authorized_keys` on the Jetson). The page only listens on localhost, since it can move the robot.
-
-While the teleop server runs it also serves a status page on port 8080 (shown inside the launcher): one card per
-data stream (Quest pose in, IK results out, Rokoko gloves, xArm state, LEAP hand redis, robot commands) with its
-rate and time since the last packet, so a dropped stream shows up as a red card rather than a silent hang. Add
-`- "8080:8080"` to the `dexcap` ports in `docker-compose.yml` to open it directly at http://localhost:8080 (this
-needs the container to be recreated).
-
-**Quest / Rokoko ports.** Docker Desktop stops forwarding a published UDP port into the container once the
-program listening on it inside the container exits, which is why the Quest stream used to stop after the first
-teleop run until the container was restarted. The launcher therefore starts `scripts/udp_relay.py` in the
-`dexcap` container: it keeps ports 12346 (Quest) and 14043 (Rokoko) open permanently and passes the packets to
-ports 22346 and 24043, where the teleop listens. When the relay is running and you start the teleop by hand, add
-`--pose_port 22346 --rokoko_port 24043`; to run without the relay, restart the container first.
-
-The sections below describe the same steps by hand.
-
-### On the Linux machine
-
-Start a docker container for the leap hand following the readme in the leap repo. Use the ros2 version.
-
-In the docker container launch the following to start listening to hand commands:
 ```
 ros2 launch leap_hand launch_leap_redis.py
 ```
 
-<details>
-    <summary>If using Franka arm:</summary>
-    Under `deoxys_control/deoxys/`, run the following command to start the real-time control of the arm:
-
-    ``` shell
-    ./auto_scripts/auto_arm.sh config/franka.yml
-    ```
-</details>
-<br>
-
-
-If using the Xarm:
-
-Launch the xarm with the following (the IP should be the IP of the arm control box):
-```
-cd ~/hw_ctrl_ws/src/deoxys_control
-
-python deoxys/deoxys/robot_interfaces/xarm_interface/xarm_client.py 192.168.42.222 -g
-```
-
-#### Docker version
-
-Open a terminal in the docker container and launch the client:
+**xArm controller**, in the `deoxys_xarm_cont` container. If using a gripper, add `-g`, and `-t` chooses which (`robotiq` or `xarm`):
 
 ```
 docker exec -it deoxys_xarm_cont bash
-
 cd deoxys_control
-
-python deoxys/deoxys/robot_interfaces/xarm_interface/xarm_client.py 192.168.42.222 -g
+python deoxys/deoxys/robot_interfaces/xarm_interface/xarm_client.py <arm_ip> -g
 ```
 
-To select the type of gripper, use arg ‘-t’ with either robotiq or xarm
+<details>
+    <summary>Franka controller (on the NUC)</summary>
 
+Start the Franka: power on, unlock the joints, release the user stop and activate FCI. Then, in `deoxys_control/deoxys/`:
+
+```shell
+./auto_scripts/auto_arm.sh config/franka.yml
 ```
-python deoxys/deoxys/robot_interfaces/xarm_interface/xarm_client.py 192.168.42.222 -g -t robotiq
-```
+</details>
 
-### On the Windows laptop:
-
-**Start Rokoko gloves**
-
-&emsp; With the Rokoko right glove powered, open Rokoko Studio. Connect to the glove and enable data streaming, in the right panel, under 'Streaming', the bottom entry with a cube icon is for custom streaming, open the settings for this option and set forward IP to your computer's IP, 
-&emsp; set data format as `JSONv3`. Click 'Activate'
-
-**Start the teleop script**
-
-&emsp; Open a terminal in the container:
+**Teleop server**, in the `dexcap` container:
 
 ```
 docker exec -it dexcap bash
-
 source /home/.venv/bin/activate
-
 cd /workspace/DexCap
-
-uv run --active scripts/teleop_server.py --real_robot True --use_gloves True --robot_arm xarm
+uv run --active scripts/teleop_server.py --real_robot True --use_gloves True --robot_arm xarm --laptop_ip <laptop_wifi_ip>
 ```
 
-This should open pybullet and end with a prompt to open the app in the Quest headset.
+Without `--laptop_ip`, `--vr_host` and `--arm_host`, the addresses in `dexcap/configs/xarm.yaml` are used.
 
-**Start the app in the VR headset**
+**Quest / Rokoko ports.** Docker Desktop stops forwarding a published UDP port into the container once the program listening on it exits. The launcher therefore runs `scripts/udp_relay.py` in the `dexcap` container: it keeps ports 12346 (Quest) and 14043 (Rokoko) open and passes the packets on to 22346 and 24043, where the teleop listens. If the relay is running, add `--pose_port 22346 --rokoko_port 24043` to the teleop command; without the relay, restart the container before each run.
 
-&emsp; With the headset powered on, open the arcap app, you will be prompted for the IP of the windows laptop **wifi** IP.
-
-&emsp; Then select ‘xarm’ and gripper type and ‘Connect’.
-
-&emsp; You should see a visual of the simulated robot, move it to a convenient position.
-
-&emsp; Pressing ‘A’ will start recording, this will start commands streaming to the robot.
-
-
+-------
 ## Troubleshooting
 
-The ARCap app in the Quest headset should be started after the teleop script has initialised and prompts you to launch the app.
-
-Once you start the app in the Quest headset, data should be streaming to the windows laptop, you can check this is the case by running, the following,
-the port is configured in ip_config.py:
-```
-ncat -u -l <POSE_CMD_PORT>
-```
-
-If the teleop script reports that no data is received from Rokoko, check in Rokoko studio that the streaming is configured to broadcast to the correct IP, the IP of the laptop.
+| Problem                                      | Cause and fix                                                                                                                                                                                                                                                          |
+| :------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The desktop icon says Python can't be found  | Python isn't installed or isn't on PATH                                                                                                                                                                                                                                |
+| Everything is green but the arm doesn't move | Check the xArm log. "Cannot connect to the xArm at …": the arm is off or its IP in Settings is wrong. "xArm is stopped or in the wrong mode": the arm was stopped (e.g. from UFactory Studio); press Stop then Start. Also check the configured IP isn't another arm's |
+| "Studio is not answering"                    | Open a scene in Rokoko Studio and enable **Settings → Command API** (port 14053, key 1234)                                                                                                                                                                             |
+| No data from Rokoko                          | Check the custom stream in Studio forwards to the laptop's WiFi IP, port 14043, JSONv3                                                                                                                                                                                 |
+| Show headset view: "adb not found"           | scrcpy isn't in `%USERPROFILE%\tools\scrcpy-win64-v5.0.1`, or the launcher was open before it was installed (reopen it)                                                                                                                                                |
+| adb: "more than one device/emulator"         | The xArm container's port 5555 looks like an emulator to adb: use `adb -s <serial> …` (see `adb devices`)                                                                                                                                                              |
+| The headset goes to sleep                    | Keep-awake needs adb: install scrcpy, authorize the laptop on the headset, and after a headset reboot press Start with the USB cable plugged in                                                                                                                        |
+| "Lost the Quest stream"                      | Expected while placing the robot (the app sends nothing then). If it persists, restart the app after the teleop server is up                                                                                                                                           |
 
 -------
 ## Acknowledgements
 - Our policy training is implemented based on [robomimic](https://github.com/ARISE-Initiative/robomimic), [Diffusion Policy](https://github.com/real-stanford/diffusion_policy).
 - The robot arm controller is based on [Deoxys](https://github.com/UT-Austin-RPL/deoxys_control).
 - The robot LEAP hand controller is based on [LEAP_Hand_API](https://github.com/leap-hand/LEAP_Hand_API).
+- The learned hand mapping uses [GeoRT](https://github.com/facebookresearch/GeoRT).
 
 -------
 ## BibTeX
