@@ -57,7 +57,7 @@ git clone https://github.com/montrealrobotics/ARCap -b add_more_grippers
 netsh interface ipv4 add excludedportrange protocol=udp startport=12346 numberofports=1 store=persistent
 ```
 
-**Build the Docker images** (from a PowerShell window on the laptop's desktop, not over SSH, or the build fails with "error getting credentials"):
+**Build the Docker images**:
 
 ```powershell
 cd ~/dexcap_ws/src/DexCap
@@ -67,16 +67,16 @@ cd ~/dexcap_ws/src/deoxys_control
 docker compose build deoxys_xarm_gpu
 ```
 
-The launcher creates and starts the containers when needed. Docker Desktop on Windows doesn't support `network_mode: host`, so the containers publish their ports instead.
+The launcher creates and starts the containers when needed.
 
 **Rokoko Studio**
 
-1. Configure each glove over USB in Studio to join the WiFi network, then power it from a power bank.
+1. Configure the right glove over USB in Studio to join the WiFi network, then power it from a power bank.
 2. Create a scene, add an actor and link the right glove to it. Leave Studio on this scene between sessions.
 3. Under **Streaming**, open the settings of the custom stream (cube icon): forward IP = the laptop's WiFi IP, port **14043**, data format **JSONv3**.
 4. In **Settings → Command API**, enable the API with port **14053** and key **1234**. The launcher uses it to turn streaming on and off.
 
-**SSH key to the control computer** (if using a LEAP hand, or running the xArm controller there). The launcher starts them over SSH without a password:
+**SSH key to the control computer** (if using a LEAP hand, or running the xArm controller there). The launcher starts them over SSH without a password, update the command to use the correct username and control computer IP:
 
 ```powershell
 ssh-keygen -t ed25519
@@ -125,7 +125,7 @@ or build the `deoxys_franka` Docker image with `docker compose build deoxys_fran
 -------
 ## Collecting data with the launcher
 
-1. Power on the arm control box, the glove and the headset, and if used the control computer and the LEAP hand. Release the arm's e-stop. Open Rokoko Studio on the glove scene.
+1. Power on the arm control box, the glove and the headset, and if used the control computer and the LEAP hand. Open Rokoko Studio on the glove scene.
 2. Open the launcher (desktop icon, or `python launcher\launcher.py`).
 3. On **Data collection**, choose the robot arm, where the xArm controller runs, the robot hand (LEAP hand or xArm gripper), what to run (arm + hand, arm only, hand only, or simulation only), if using a LEAP hand the hand control (fingertip targets or a GeoRT model), and the folder to save recordings in.
 4. Press **Start**. If a banner says Docker Desktop or VcXsrv isn't running, press its **Start it** button. The launcher starts in order, waiting for each: Rokoko streaming, the LEAP hand (if using one), the xArm controller and the teleop server. Each row turns green when its part is up, and the page says what to do next.
@@ -138,7 +138,7 @@ or build the `deoxys_franka` Docker image with `docker compose build deoxys_fran
 
 Recordings are saved as `<data folder>/<placement time>/<recording time>/traj.hdf5` (224x224 images for training), with a full-resolution video per camera (`wrist.mp4`, `left.mp4`, `tactile_left.mp4`, ...) and `<name>_timestamps.csv` next to it.
 
-While the teleop runs, the launcher shows its status page: one card per data stream (Quest poses, IK results, Rokoko glove, xArm state, LEAP hand redis if using a LEAP hand, robot commands) with its rate and the time since its last packet, so a dropped stream shows up as a red card.
+While the teleop runs, the launcher shows its status page: one panel per data stream (Quest poses, IK results, Rokoko glove, xArm state, LEAP hand redis if using a LEAP hand, robot commands) with its rate and the time since its last packet, so a dropped stream shows up as a red panel.
 
 **Headset view and sleep.** **Show headset view** mirrors the headset on the laptop, and while a session runs the launcher keeps the headset awake even when it is taken off. Both work over WiFi, but the headset turns wireless debugging off when it reboots: after a reboot, have the USB cable plugged in when you press **Start** or **Show headset view**, then unplug it.
 
